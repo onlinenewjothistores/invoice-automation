@@ -1,0 +1,35 @@
+# data and secrets: never commit
+instance/
+output/
+input/
+logs/
+*.db
+*.key
+.env
+.env.*
+
+# environments, caches, builds
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist_backup*/
+frontend_dist_backup*/
+
+# backups and archives
+*.zip
+*_backup*/
+*BACKUP*.xlsx
+*.bak
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# real invoice samples (customer data)
+tests/fixtures/real/
