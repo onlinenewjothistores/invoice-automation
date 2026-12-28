@@ -10,24 +10,53 @@ from tests.conftest import real_pdf
 PW = "Str0ng-Passw0rd"
 
 
-@pytest.fixture(autouse=True)
-def api_instance(tmp_path, monkeypatch):
-    """Every test gets its own throw-away PostgreSQL schema inside the SEPARATE Supabase TEST project
-    (APP_TEST_DATABASE_URL). The live project (APP_DATABASE_URL) is never used by the tests."""
+@pytest.fixture(scope="session")
+def _test_schema():
+    """ONE throw-away PostgreSQL schema for the whole run, inside the SEPARATE Supabase TEST project
+    (APP_TEST_DATABASE_URL). The live project (APP_DATABASE_URL) is never used by the tests.
+    Creating the tables once (not per test) is what keeps the run fast over the network."""
     url = os.environ.get("APP_TEST_DATABASE_URL", "").strip()
     if not url:
         pytest.skip("APP_TEST_DATABASE_URL (Supabase TEST project connection string) is not set")
     schema = "t_" + uuid.uuid4().hex[:12]
+    saved = {k: os.environ.get(k) for k in ("APP_DATABASE_URL", "APP_DATABASE_SCHEMA")}
+    os.environ["APP_DATABASE_URL"], os.environ["APP_DATABASE_SCHEMA"] = url, schema
+    try:
+        db.init()
+        yield url, schema
+    finally:
+        try:
+            db.drop_schema(schema)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
+def _empty_all_tables() -> None:
+    with db.conn() as c:
+        names = [r["table_name"] for r in c.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type='BASE TABLE'").fetchall()]
+        if names:
+            c.execute("TRUNCATE " + ", ".join(f'"{n}"' for n in names) + " RESTART IDENTITY CASCADE")
+
+
+@pytest.fixture(autouse=True)
+def api_instance(tmp_path, monkeypatch, _test_schema):
+    """Every test starts from empty tables (same schema, kept connections) and its own instance folder."""
+    url, schema = _test_schema
     monkeypatch.setenv("APP_DATABASE_URL", url)
     monkeypatch.setenv("APP_DATABASE_SCHEMA", schema)
     monkeypatch.setenv("APP_INSTANCE_DIR", str(tmp_path / "instance"))
     monkeypatch.delenv("APP_SECRET_KEY", raising=False)
-    db.init()
+    db.ensure_schema()
+    _empty_all_tables()
     auth.reset_lockouts()
     for name, role in (("admin1", "admin"), ("alice", "user"), ("bob", "user")):
         db.create_user(name, name.title(), role, security.hash_password(PW))
     yield tmp_path
-    db.drop_schema(schema)
 
 
 @pytest.fixture
