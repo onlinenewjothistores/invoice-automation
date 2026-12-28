@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Download, History, GripVertical, Loader2, Pause, Play, PlayCircle, RotateCcw, Send, UploadCloud, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Download, Eye, History, GripVertical, Loader2, Pause, Play, PlayCircle, RotateCcw, Send, UploadCloud, X } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert } from "@/components/ui/alert";
@@ -197,7 +197,7 @@ export function BulkUploadPage() {
             </Alert>
           )}
           {batch && !editable && (toSend > 0 || added > 0 || sendFailed > 0 || toCheck > 0) && (
-            <Card className="p-4" aria-label="DayBook">
+            <Card className="border-primary/20 bg-primary/[0.03] p-4" aria-label="DayBook">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div role="status" data-testid="bulk-send-status">
                   <p className="text-sm font-medium">
@@ -207,8 +207,10 @@ export function BulkUploadPage() {
                   {!sending && sendFailed > 0 && <p className="text-xs text-destructive">{sendFailed} invoice(s) were not posted (reason shown on the row). Press Send again to retry only those; added invoices are never posted twice.</p>}
                   <p className="text-xs text-muted-foreground">Open each invoice with <b>Check</b>, compare it with the PDF and press Confirm. Then send all checked invoices to the DayBook together.{toCheck > 0 ? ` ${toCheck} unchecked invoice(s) will not be sent.` : ""}</p>
                 </div>
-                <Button onClick={() => void openSend()} disabled={toSend === 0 || readingLeft || sending || busy} loading={sending}><Send aria-hidden />Send all checked to DayBook ({toSend})</Button>
-                {added > 0 && <Button variant="outline" disabled={sending} onClick={() => void downloadAdded()}><Download aria-hidden />Download this batch ({added})</Button>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={() => void openSend()} disabled={toSend === 0 || readingLeft || sending || busy} loading={sending}><Send aria-hidden />Send all checked to DayBook ({toSend})</Button>
+                  {added > 0 && <Button variant="outline" disabled={sending} onClick={() => void downloadAdded()}><Download aria-hidden />Download this batch ({added})</Button>}
+                </div>
               </div>
             </Card>
           )}
@@ -248,6 +250,16 @@ export function BulkUploadPage() {
   );
 }
 
+/** Left edge colour of a row: green = added, blue = checked, red = failed, grey = skipped, light = still to check. */
+function accent(it: BulkItem): string {
+  if (it.send_status === "added") return "border-l-success";
+  if (it.send_status === "failed" || it.process_status === "failed") return "border-l-destructive";
+  if (it.checked) return "border-l-primary";
+  if (it.process_status === "skipped") return "border-l-muted-foreground/30";
+  if (it.process_status === "review") return "border-l-warning";
+  return "border-l-border";
+}
+
 const CONF: Record<string, "success" | "warning" | "danger"> = { high: "success", medium: "warning", low: "danger" };
 
 function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, onUp, onDown, onRemove, onDragStart, onDragEnd, onDrop }: {
@@ -257,9 +269,9 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
   return (
     <li draggable={editable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={(e) => editable && e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (editable) onDrop(); }}
       className={dragging ? "opacity-50" : undefined}>
-      <Card className="flex items-center gap-3 p-3">
+      <Card className={`flex items-center gap-3 border-l-4 p-3 transition-shadow hover:shadow-md ${accent(it)}`}>
         {editable && <GripVertical className="hidden size-4 shrink-0 cursor-grab text-muted-foreground sm:block" aria-hidden />}
-        <span className="w-6 shrink-0 text-center text-sm font-semibold tabular-nums" aria-label={`Position ${it.position}`}>{it.position}</span>
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums" aria-label={`Position ${it.position}`}>{it.position}</span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium" title={it.filename}>{it.filename}</p>
           <p className="text-xs text-muted-foreground">{kb(it.size)}{it.send_message ? ` · ${it.send_message}` : it.message ? ` · ${it.message}` : ""}</p>
@@ -272,10 +284,16 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
               : it.checked ? <Badge variant="success"><CheckCircle2 className="mr-1 size-3" aria-hidden />Checked</Badge>
               : <Badge variant={VARIANT[it.process_status]}>{it.process_status === "processing" && <Loader2 className="mr-1 size-3 animate-spin" aria-hidden />}{LABEL[it.process_status]}</Badge>}
             {it.send_status === "added" && it.invoice_key && (
-              <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={`Download invoice PDF ${it.output_no}`}
-                onClick={() => { void bulkService.downloadInvoice(it.invoice_key as string).catch(() => undefined); }}>
-                <Download className="size-3.5" aria-hidden />Download
-              </Button>
+              <span className="flex items-center gap-1">
+                <Button variant="outline" size="sm" className="h-7 gap-1 rounded-full px-2.5 text-xs" title="View the tax invoice" aria-label={`View invoice PDF ${it.output_no}`}
+                  onClick={() => { void bulkService.viewInvoice(it.invoice_key as string).catch(() => undefined); }}>
+                  <Eye className="size-3.5" aria-hidden />View
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 gap-1 rounded-full px-2.5 text-xs" title="Download the tax invoice" aria-label={`Download invoice PDF ${it.output_no}`}
+                  onClick={() => { void bulkService.downloadInvoice(it.invoice_key as string).catch(() => undefined); }}>
+                  <Download className="size-3.5" aria-hidden />Download
+                </Button>
+              </span>
             )}
             {it.process_status === "review" && it.invoice_key && it.send_status !== "added" && (
               <Link to={`${base}/new-invoice?resume=${encodeURIComponent(it.invoice_key)}&bulk=${batchId}&item=${it.item_id}`} aria-label={`${it.checked ? "Re-check" : "Check"} ${it.invoice_key}`}

@@ -8,6 +8,7 @@ const post = (id: string, action: string) => api<BulkBatch>(`/bulk/batches/${id}
 export const bulkService = {
   list: (all = false) => api<{ items: BulkBatch[]; count: number }>(`/bulk/batches${all ? "?all=true" : ""}`),
   /** Excel with ONLY the DayBook rows this batch added. */
+  viewInvoice: (key: string) => openApiFile(`/api/invoices/${encodeURIComponent(key)}/pdf?inline=true`, { newTab: true }),
   downloadInvoice: (key: string) => openApiFile(`/api/invoices/${encodeURIComponent(key)}/pdf`, { download: true }),
   download: (id: string) => openApiFile(`/api/bulk/batches/${id}/daybook-export`, { download: `Batch_DayBook_${id.slice(0, 16)}.xlsx` }),
   get: (id: string) => api<BulkBatch>(`/bulk/batches/${id}`),
