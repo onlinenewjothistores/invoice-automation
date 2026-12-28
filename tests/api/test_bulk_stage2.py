@@ -180,20 +180,6 @@ def test_access_rules_and_states(app_client, free_invoices):
     assert add_real(alice, bid, "PGVN-982").status_code == 409                         # locked: no more files
 
 
-def test_stage1_database_is_upgraded_in_place(app_client):
-    import sqlite3
-    from backend.api import settings
-    with sqlite3.connect(settings.db_path()) as cx:            # a stage-1 database: tables without the new columns
-        cx.executescript("""CREATE TABLE bulk_batches(batch_id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL,
-            batch_status TEXT NOT NULL DEFAULT 'draft', total_files INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL, started_at TEXT, completed_at TEXT);
-            INSERT INTO bulk_batches(batch_id, owner_user_id, batch_status, created_at, updated_at) VALUES('old',2,'queued','t','t');""")
-    bulk.init_schema()
-    with db.conn() as c:
-        row = c.execute("SELECT run_state FROM bulk_batches WHERE batch_id='old'").fetchone()
-    assert row["run_state"] == "idle"
-
-
 def test_real_worker_thread_processes_a_batch(app_client, free_invoices, monkeypatch):
     import time
     monkeypatch.setenv("APP_BULK_WORKER", "1")

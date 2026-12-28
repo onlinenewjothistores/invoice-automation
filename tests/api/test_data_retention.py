@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sqlite3
+import psycopg
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,7 +52,7 @@ def data(tmp_path, monkeypatch, isolated_outputs):
     monkeypatch.setattr(config, "MASTER_WORKBOOK_PATH", paths["EXCEL_OUTPUT_DIR"] / "DayBook.xlsx")
     monkeypatch.setattr(config, "HISTORY_PATH", paths["REPORTS_DIR"] / "invoice_history.json")
     monkeypatch.setattr(config, "INVOICE_REGISTER_PATH", paths["REPORTS_DIR"] / "invoice_register.json")
-    for p in list(paths.values()) + [config.MASTER_WORKBOOK_PATH, config.HISTORY_PATH, settings.db_path()]:
+    for p in list(paths.values()) + [config.MASTER_WORKBOOK_PATH, config.HISTORY_PATH]:
         assert Path(tmp_path) in Path(p).resolve().parents or Path(tmp_path).parent in Path(p).resolve().parents
         assert config.BASE_DIR.resolve() not in Path(p).resolve().parents
     drafts._drafts.clear()
@@ -386,9 +386,9 @@ def test_audit_log_is_append_only_and_chained(data):
     activate(7)
     assert [e["event"] for e in dr.audit_events()][::-1] == ["enabled", "first_deletion_confirmed"]
     assert dr.verify_audit_chain()
-    with db.conn() as c, pytest.raises(sqlite3.DatabaseError, match="append-only"):
+    with db.conn() as c, pytest.raises(psycopg.errors.RaiseException, match="append-only"):
         c.execute("DELETE FROM retention_audit")
-    with db.conn() as c, pytest.raises(sqlite3.DatabaseError, match="append-only"):
+    with db.conn() as c, pytest.raises(psycopg.errors.RaiseException, match="append-only"):
         c.execute("UPDATE retention_audit SET actor='x'")
     put(config.LOG_DIR / "x.log.1", 400)
     dr.tick(NOW)

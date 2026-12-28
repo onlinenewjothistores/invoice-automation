@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 import tempfile
 import zipfile
 from datetime import datetime
@@ -183,7 +182,8 @@ def _tempfile(suffix: str) -> Path:
 
 @router.get("/backup/download")
 def backup_download(user=Depends(require_admin)):
-    """Admin-only, read-only: a dated zip of the database, sign-in key, DayBook, PDFs, reports and uploads.
+    """Admin-only, read-only: a dated zip of the sign-in key, DayBook, PDFs, reports and uploads. (The database is in
+    Supabase and is backed up there.)
     Nothing is changed or deleted; the zip is built in a temp file that is removed after the download."""
     from backend.api import settings
     inst = settings.instance_dir()
@@ -191,15 +191,6 @@ def backup_download(user=Depends(require_admin)):
     tmp = _tempfile(".zip")
     with RECORDS_LOCK:                                    # no invoice is written while we copy
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            snap = _tempfile(".db")
-            try:
-                src = sqlite3.connect(settings.db_path()); dst = sqlite3.connect(snap)
-                with dst:
-                    src.backup(dst)                       # consistent copy even while the app is running
-                src.close(); dst.close()
-                z.write(snap, "instance/app.db")
-            finally:
-                snap.unlink(missing_ok=True)
             key = inst / "auth_secret.key"
             if key.exists():
                 z.write(key, "instance/auth_secret.key")

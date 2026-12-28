@@ -1,7 +1,6 @@
 """Bulk upload STAGE 1 – persistent queue only. Isolated temp database + temp folders (tests/api/conftest.py
 sets APP_INSTANCE_DIR to a temp dir; tests/conftest.py isolates every output path)."""
 import hashlib
-import sqlite3
 import threading
 from pathlib import Path
 
@@ -13,13 +12,24 @@ from src.excel_generator import read_register
 from src.invoice_history import InvoiceHistory
 from tests.conftest import real_pdf
 
-BASE = real_pdf("PGVN-990").read_bytes()
+class SimulatedFailure(Exception):
+    pass
+
+
+_BASE = []
+
+
+def base_pdf() -> bytes:
+    """A real supplier-copy PDF (loaded on first use, so a missing sample skips the test instead of breaking collection)."""
+    if not _BASE:
+        _BASE.append(real_pdf("PGVN-990").read_bytes())
+    return _BASE[0]
 
 
 def pdf(i: int, name: str | None = None, data: bytes | None = None):
     """A valid, DIFFERENT Amazon supplier-copy PDF per i (bytes after %%EOF keep it a valid PDF)."""
     name = name or f"PGVN-{2000 + i}_{129000000000000 + i}_SHIPMENT_supplier_copy.PDF"
-    return name, data if data is not None else BASE + f"\n% test copy {i}\n".encode()
+    return name, data if data is not None else base_pdf() + f"\n% test copy {i}\n".encode()
 
 
 def add(c, bid, i=0, name=None, data=None):
@@ -97,7 +107,7 @@ def test_oversized_file_is_refused(app_client, monkeypatch):
     monkeypatch.setattr(config, "MAX_UPLOAD_MB", 1)
     c = app_client("alice")
     bid = new_batch(c)
-    r = add(c, bid, 1, data=BASE + b"\n%" + b"0" * (1024 * 1024 + 10) + b"\n")
+    r = add(c, bid, 1, data=base_pdf() + b"\n%" + b"0" * (1024 * 1024 + 10) + b"\n")
     assert r.status_code == 413 and r.json()["error"]["kind"] == "File too large"
     assert files_in(bid) == []
 
@@ -117,10 +127,10 @@ def test_same_filename_different_content_keeps_both(app_client):
     c = app_client("alice")
     bid = new_batch(c)
     n = pdf(1)[0]
-    a, b = add(c, bid, 1, name=n, data=BASE + b"\n% A\n"), add(c, bid, 1, name=n, data=BASE + b"\n% B\n")
+    a, b = add(c, bid, 1, name=n, data=base_pdf() + b"\n% A\n"), add(c, bid, 1, name=n, data=base_pdf() + b"\n% B\n")
     assert a.status_code == b.status_code == 201
     stored = files_in(bid)
-    assert len(stored) == 2 and {p.read_bytes() for p in stored} == {BASE + b"\n% A\n", BASE + b"\n% B\n"}
+    assert len(stored) == 2 and {p.read_bytes() for p in stored} == {base_pdf() + b"\n% A\n", base_pdf() + b"\n% B\n"}
 
 
 def test_exact_duplicate_file_is_identified_not_silently_dropped(app_client):
@@ -168,7 +178,7 @@ def test_reorder_and_order_survives_a_reload(app_client):
     # "server restart": a brand-new app + client on the same database
     c2 = app_client("alice")
     assert order(c2, bid) == new
-    with sqlite3.connect(settings.db_path()) as raw:
+    with db.conn() as raw:
         assert [r[0] for r in raw.execute("SELECT item_id FROM bulk_items WHERE batch_id=? AND item_status='uploaded' "
                                           "ORDER BY queue_position", (bid,))] == new
 
@@ -269,14 +279,14 @@ def test_failed_database_write_rolls_back_and_removes_the_new_file(app_client, m
 
     def boom(conn, batch_id):
         real_touch(conn, batch_id)
-        raise sqlite3.OperationalError("simulated failure mid-transaction")
+        raise SimulatedFailure("simulated failure mid-transaction")
     monkeypatch.setattr(bulk, "_touch", boom)
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(SimulatedFailure):
         add(c, bid, 2)
     monkeypatch.setattr(bulk, "_touch", real_touch)
     b = c.get(f"/api/bulk/batches/{bid}").json()
     assert b["total_files"] == 1 and len(b["items"]) == 1 and len(files_in(bid)) == 1     # nothing half-done
-    with sqlite3.connect(settings.db_path()) as raw:
+    with db.conn() as raw:
         assert raw.execute("SELECT COUNT(*) FROM bulk_items WHERE batch_id=?", (bid,)).fetchone()[0] == 1
 
 

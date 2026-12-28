@@ -8,7 +8,7 @@ def test_admin_backup_zip_has_data_and_is_admin_only(app_client):
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     assert "Invoice_Backup_" in r.headers["content-disposition"]
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    assert "instance/app.db" in names
+    assert zipfile.ZipFile(io.BytesIO(r.content)).testzip() is None     # the database itself lives in Supabase
 
 
 def test_backup_refused_without_login(app_client):

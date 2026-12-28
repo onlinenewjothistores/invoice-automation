@@ -1,11 +1,28 @@
-"""SQLite store for users, sessions, invoice ownership and the audit trail."""
+"""PostgreSQL (Supabase) store for users, sessions, invoice ownership, bulk queue, audit trail and settings.
+
+Connection: APP_DATABASE_URL (Supabase -> Project Settings -> Database -> Connection string). Tables are created from
+supabase/schema.sql (paste it in the Supabase SQL editor, or run `python -m backend.manage init-db`).
+APP_DATABASE_SCHEMA (optional, used by the tests) selects a PostgreSQL schema instead of "public".
+
+The rest of the app was written against a tiny SQL surface (connection.execute(sql, params) with ? placeholders,
+rows readable by name or index, cursor.rowcount / lastrowid). This module keeps exactly that surface on top of
+psycopg, so every query stays in one dialect-neutral style and nothing else in the app knows which driver runs.
+"""
 from __future__ import annotations
 
-import sqlite3
+import re
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from backend.api import settings
+
+SCHEMA_FILE = Path(__file__).resolve().parents[2] / "supabase" / "schema.sql"
+
+
+class DatabaseNotConfigured(RuntimeError):
+    pass
 
 
 def now() -> datetime:
@@ -16,41 +33,181 @@ def iso(dt: datetime) -> str:
     return dt.isoformat(timespec="seconds")
 
 
+# ------------------------------------------------------------------ rows, cursors and the thin connection wrapper
+class Row(dict):
+    """A result row readable by column name (row["id"]) or position (row[0])."""
+    __slots__ = ()
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+def _row_factory(cursor):
+    names = [d.name for d in cursor.description] if cursor.description else []
+    return lambda values: Row(zip(names, values))
+
+
+_SERIAL_PK = {"users": "id", "audit": "id", "bulk_items": "item_id", "retention_runs": "id", "retention_audit": "id"}
+_INSERT_RE = re.compile(r"(?is)^\s*INSERT\s+INTO\s+([a-z_]+)")
+
+
+def translate(sql: str) -> tuple[str, str | None]:
+    """App SQL -> PostgreSQL. Returns (sql, key column to read back for lastrowid)."""
+    s = sql.strip().rstrip(";")
+    if re.fullmatch(r"(?i)BEGIN\s+IMMEDIATE", s):
+        return "SELECT pg_advisory_xact_lock(7001)", None        # one writer at a time for checks-then-change steps
+    s = s.replace("%", "%%").replace("?", "%s")
+    if re.match(r"(?is)^INSERT\s+OR\s+IGNORE\s+INTO\s", s):
+        s = "INSERT INTO " + re.sub(r"(?is)^INSERT\s+OR\s+IGNORE\s+INTO\s", "", s) + " ON CONFLICT DO NOTHING"
+    m = _INSERT_RE.match(s)
+    pk = _SERIAL_PK.get(m.group(1).lower()) if m else None
+    if pk and " returning " not in s.lower():
+        s += f" RETURNING {pk}"
+    else:
+        pk = None
+    return s, pk
+
+
+class Cursor:
+    def __init__(self, cur, pk: str | None):
+        self._cur = cur
+        self.lastrowid = None
+        if pk:
+            row = cur.fetchone()
+            self.lastrowid = row[pk] if row else None
+
+    @property
+    def rowcount(self) -> int:
+        return self._cur.rowcount
+
+    def fetchone(self):
+        return self._cur.fetchone() if self._cur.description else None
+
+    def fetchall(self):
+        return self._cur.fetchall() if self._cur.description else []
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class Connection:
+    def __init__(self, raw):
+        self._raw = raw
+
+    def execute(self, sql: str, params=()):
+        sql2, pk = translate(sql)
+        return Cursor(self._raw.execute(sql2, tuple(params)), pk)
+
+
+# ------------------------------------------------------------------ pools (one per URL + schema)
+_pools: dict = {}
+_pools_lock = threading.Lock()
+_ready: set = set()
+
+
+def _key() -> tuple[str, str]:
+    url = settings.database_url()
+    if not url:
+        raise DatabaseNotConfigured(
+            "No database is configured. Set APP_DATABASE_URL to your Supabase connection string "
+            "(see supabase/schema.sql and the deployment notes).")
+    return url, settings.database_schema()
+
+
+def _pool():
+    from psycopg_pool import ConnectionPool
+    key = _key()
+    with _pools_lock:
+        pool = _pools.get(key)
+        if pool is None:
+            url, schema = key
+
+            def configure(conn):
+                if schema != "public":
+                    conn.execute(f'SET search_path TO "{schema}"')
+                conn.commit()
+
+            pool = ConnectionPool(url, min_size=1, max_size=settings.DB_POOL_MAX, configure=configure, open=True,
+                                  kwargs={"row_factory": _row_factory, "prepare_threshold": None, "connect_timeout": 15})
+            _pools[key] = pool
+        return pool
+
+
+def close_pools() -> None:
+    with _pools_lock:
+        pools = list(_pools.values())
+        _pools.clear()
+        _ready.clear()
+    for p in pools:
+        p.close()
+
+
 @contextmanager
 def conn():
-    c = sqlite3.connect(settings.db_path(), timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys=ON")
-    try:
-        yield c
-        c.commit()
-    finally:
-        c.close()
+    """One transaction: committed when the block ends normally, rolled back when it raises."""
+    with _pool().connection() as raw:
+        yield Connection(raw)
+
+
+# ------------------------------------------------------------------ schema
+def split_sql(script: str) -> list[str]:
+    """Split a SQL script into statements (keeps $$ ... $$ function bodies whole; drops -- comments)."""
+    script = re.sub(r"(?m)--.*$", "", script)
+    out, buf, in_dollar = [], [], False
+    for part in re.split(r"(\$\$)", script):
+        if part == "$$":
+            in_dollar = not in_dollar
+            buf.append(part)
+        elif in_dollar:
+            buf.append(part)
+        else:
+            chunks = part.split(";")
+            buf.append(chunks[0])
+            for ch in chunks[1:]:
+                out.append("".join(buf).strip())
+                buf = [ch]
+    out.append("".join(buf).strip())
+    return [x for x in out if x]
 
 
 def init() -> None:
-    with conn() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS users(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
-            full_name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL CHECK(role IN ('admin','user')),
-            password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL, last_login TEXT);
-        CREATE TABLE IF NOT EXISTS sessions(
-            id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
-            created_at TEXT NOT NULL, last_seen TEXT NOT NULL, expires_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS invoice_owners(
-            amazon_invoice_no TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS audit(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user_id INTEGER, username TEXT,
-            action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
-        """)
+    """Create any missing table from supabase/schema.sql (safe to repeat). Production normally has it already."""
+    if not SCHEMA_FILE.exists():
+        raise FileNotFoundError(f"Schema file not found: {SCHEMA_FILE}")
+    statements = split_sql(SCHEMA_FILE.read_text(encoding="utf-8"))
+    schema = settings.database_schema()
+    with _pool().connection() as raw:
+        if schema != "public":
+            raw.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            raw.execute(f'SET search_path TO "{schema}"')
+        raw.execute("SELECT pg_advisory_xact_lock(7002)")          # two starting processes cannot interleave
+        for st in statements:
+            raw.execute(st)
+    _ready.add(_key())
+
+
+def ensure_schema() -> None:
+    """Cheap, once per process: make sure the tables exist (modules call this instead of creating tables)."""
+    if _key() not in _ready:
+        init()
+
+
+def drop_schema(schema: str) -> None:
+    """TEST helper: remove a throw-away schema and everything in it."""
+    if schema in ("public", "", None):
+        raise ValueError("Refusing to drop the public schema.")
+    close_pools()
+    import psycopg
+    with psycopg.connect(settings.database_url(), autocommit=True) as c:
+        c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
 
 # ---- users
 def user_by_name(name: str):
     with conn() as c:
-        return c.execute("SELECT * FROM users WHERE username=?", (name.strip(),)).fetchone()
+        return c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (name.strip(),)).fetchone()
 
 
 def user_by_id(uid: int):

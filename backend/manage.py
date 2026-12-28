@@ -1,4 +1,5 @@
-"""Administration CLI.   python -m backend.manage create-admin [username]
+"""Administration CLI.   python -m backend.manage init-db                    (create the tables in Supabase)
+                       python -m backend.manage create-admin [username]
 The password is typed at a hidden prompt (or taken from APP_ADMIN_PASSWORD for automation) – it is never stored in code."""
 from __future__ import annotations
 
@@ -23,9 +24,22 @@ def create_admin(username: str) -> None:
     print(f"Administrator '{username}' created.")
 
 
+def init_db() -> None:
+    from backend.api import settings
+    if not settings.database_url():
+        sys.exit("APP_DATABASE_URL is not set. Put your Supabase connection string in .env (see .env.example).")
+    db.init()
+    with db.conn() as c:
+        tables = sorted(r[0] for r in c.execute("SELECT table_name FROM information_schema.tables "
+                                                "WHERE table_schema = current_schema()"))
+    print(f"Database ready. {len(tables)} tables: {', '.join(tables)}")
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args and args[0] == "create-admin":
+    if args and args[0] == "init-db":
+        init_db()
+    elif args and args[0] == "create-admin":
         create_admin(args[1] if len(args) > 1 else "admin")
     else:
         sys.exit(__doc__)

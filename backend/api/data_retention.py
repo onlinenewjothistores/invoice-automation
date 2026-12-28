@@ -9,7 +9,7 @@ Safety model
 * Every target is re-checked just before deletion: it must be a regular file (no symlink / junction) inside an
   approved directory, with an approved file type, and outside every protected path (source code, virtualenv,
   templates, configuration, the instance folder holding users and this module's own audit log).
-* One job at a time: a slot claim (once per day) plus a lease in SQLite, safe across processes and restarts.
+* One job at a time: a slot claim (once per day) plus a lease in the database, safe across processes and restarts.
 * Rewrites (DayBook, JSON registers, active log) are atomic (temp file + os.replace); a crash leaves either the
   old or the new file, never a half-written one. A run left "running" by a crash is marked "interrupted".
 * Every event goes to an append-only, hash-chained audit table (UPDATE / DELETE are blocked by triggers).
@@ -81,32 +81,9 @@ def _now() -> datetime:
     return datetime.now().astimezone()
 
 
-# ---------------------------------------------------------------- storage (same SQLite file as users)
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS retention_settings(
-    id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL DEFAULT 0,
-    retention_days INTEGER NOT NULL DEFAULT 30, run_time TEXT NOT NULL DEFAULT '02:00',
-    enabled_at TEXT, enabled_by TEXT, first_run_confirmed INTEGER NOT NULL DEFAULT 0,
-    confirmed_at TEXT, confirmed_by TEXT, last_slot TEXT, lock_owner TEXT, lock_until TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS retention_runs(
-    id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL,
-    trigger TEXT NOT NULL, retention_days INTEGER NOT NULL, cutoff TEXT NOT NULL,
-    files_deleted INTEGER NOT NULL DEFAULT 0, records_deleted INTEGER NOT NULL DEFAULT 0,
-    bytes_recovered INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE IF NOT EXISTS retention_audit(
-    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT '{}', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE TRIGGER IF NOT EXISTS retention_audit_no_update BEFORE UPDATE ON retention_audit
-    BEGIN SELECT RAISE(ABORT, 'The deletion audit log is append-only.'); END;
-CREATE TRIGGER IF NOT EXISTS retention_audit_no_delete BEFORE DELETE ON retention_audit
-    BEGIN SELECT RAISE(ABORT, 'The deletion audit log is append-only.'); END;
-INSERT OR IGNORE INTO retention_settings(id, enabled, retention_days, run_time) VALUES(1, 0, 30, '02:00');
-"""
-
-
+# ---------------------------------------------------------------- storage (Supabase; structure in supabase/schema.sql)
 def init_schema() -> None:
-    with db.conn() as c:
-        c.executescript(_SCHEMA)
+    db.ensure_schema()
 
 
 def get_settings() -> dict:
@@ -261,7 +238,7 @@ def protected_paths() -> list[Path]:
     paths = [b / n for n in ("src", "backend", "frontend", "ui", "tests", "templates", ".venv", ".streamlit", ".git",
                              "config.py", "app.py", "requirements.txt", "pytest.ini", "README.md")]
     paths += [config.TEMPLATE_DIR, config.EXCEL_TEMPLATE_PATH, config.REFERENCE_DIR, settings.instance_dir(),
-              settings.db_path(), Path(sys.prefix), Path(sys.executable).parent, Path(__file__).parent]
+              config.BASE_DIR / ".env", Path(sys.prefix), Path(sys.executable).parent, Path(__file__).parent]
     return [p.resolve() for p in paths]
 
 
@@ -491,7 +468,8 @@ def plan(cutoff: datetime) -> list[Category]:
         old_batch = ("batch_id IN (SELECT batch_id FROM bulk_batches WHERE created_at < ? "
                      "AND COALESCE(run_state,'') != 'running' AND COALESCE(send_state,'') != 'running')")
         with db.conn() as c:
-            have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            have = {r[0] for r in c.execute("SELECT table_name FROM information_schema.tables "
+                                            "WHERE table_schema = current_schema()")}
             for table, where, params in (("invoice_owners", owners_where, (utc, *kept_history)),
                                          ("bulk_items", old_batch, (utc,)),      # items before their batch
                                          ("bulk_batches", "created_at < ? AND COALESCE(run_state,'') != 'running' "

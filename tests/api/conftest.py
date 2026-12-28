@@ -1,3 +1,6 @@
+import os
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,13 +12,22 @@ PW = "Str0ng-Passw0rd"
 
 @pytest.fixture(autouse=True)
 def api_instance(tmp_path, monkeypatch):
+    """Every test gets its own throw-away PostgreSQL schema inside the SEPARATE Supabase TEST project
+    (APP_TEST_DATABASE_URL). The live project (APP_DATABASE_URL) is never used by the tests."""
+    url = os.environ.get("APP_TEST_DATABASE_URL", "").strip()
+    if not url:
+        pytest.skip("APP_TEST_DATABASE_URL (Supabase TEST project connection string) is not set")
+    schema = "t_" + uuid.uuid4().hex[:12]
+    monkeypatch.setenv("APP_DATABASE_URL", url)
+    monkeypatch.setenv("APP_DATABASE_SCHEMA", schema)
     monkeypatch.setenv("APP_INSTANCE_DIR", str(tmp_path / "instance"))
     monkeypatch.delenv("APP_SECRET_KEY", raising=False)
     db.init()
     auth.reset_lockouts()
     for name, role in (("admin1", "admin"), ("alice", "user"), ("bob", "user")):
         db.create_user(name, name.title(), role, security.hash_password(PW))
-    return tmp_path
+    yield tmp_path
+    db.drop_schema(schema)
 
 
 @pytest.fixture

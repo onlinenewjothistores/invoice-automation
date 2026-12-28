@@ -19,9 +19,7 @@ _KEY = "ocr_enabled"
 
 
 def init_schema() -> None:
-    with db.conn() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL,"
-                  " updated_at TEXT NOT NULL, updated_by TEXT)")
+    db.ensure_schema()
 
 
 def _saved():

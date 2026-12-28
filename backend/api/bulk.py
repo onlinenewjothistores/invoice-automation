@@ -15,7 +15,7 @@ one by one through the normal review screen (Continue / resume); bulk never gene
 
 Storage   <instance>/bulk/<batch_id>/<random>_<sanitized original name>   (never inside input/invoices/)
           new files only (exclusive create) – nothing is ever overwritten; files of removed items are kept.
-Database  bulk_batches + bulk_items in the existing app.db, created on first use (CREATE IF NOT EXISTS).
+Database  bulk_batches + bulk_items in Supabase (PostgreSQL), structure in supabase/schema.sql.
 Statuses  batch_status: draft (no files) -> ready (>=1 file) -> queued (order locked)
           run_state:    idle -> running <-> paused -> done          (restart: running -> paused)
           item_status:  uploaded | removed
@@ -28,7 +28,7 @@ import hashlib
 import json
 import logging
 import os
-import sqlite3
+from typing import Any
 import threading
 import uuid
 from pathlib import Path
@@ -60,56 +60,8 @@ _CHUNK = 1024 * 1024
 
 # ------------------------------------------------------------------ schema / storage
 def init_schema() -> None:
-    with db.conn() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS bulk_batches(
-            batch_id TEXT PRIMARY KEY,
-            owner_user_id INTEGER NOT NULL REFERENCES users(id),
-            batch_status TEXT NOT NULL DEFAULT 'draft' CHECK(batch_status IN ('draft','ready','queued')),
-            total_files INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            started_at TEXT, completed_at TEXT);
-        CREATE INDEX IF NOT EXISTS ix_bulk_batches_owner ON bulk_batches(owner_user_id, created_at);
-        CREATE TABLE IF NOT EXISTS bulk_items(
-            item_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            batch_id TEXT NOT NULL REFERENCES bulk_batches(batch_id) ON DELETE CASCADE,
-            original_filename TEXT NOT NULL,
-            stored_file_path TEXT NOT NULL UNIQUE,
-            file_size INTEGER NOT NULL CHECK(file_size > 0),
-            file_hash TEXT NOT NULL,
-            invoice_number TEXT NOT NULL DEFAULT '',
-            queue_position INTEGER,
-            item_status TEXT NOT NULL DEFAULT 'uploaded' CHECK(item_status IN ('uploaded','removed')),
-            error_message TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            CHECK((item_status = 'uploaded') = (queue_position IS NOT NULL)));
-        CREATE INDEX IF NOT EXISTS ix_bulk_items_batch ON bulk_items(batch_id, item_status, queue_position);
-        CREATE UNIQUE INDEX IF NOT EXISTS ux_bulk_items_position
-            ON bulk_items(batch_id, queue_position) WHERE item_status = 'uploaded';
-        CREATE UNIQUE INDEX IF NOT EXISTS ux_bulk_items_hash
-            ON bulk_items(batch_id, file_hash) WHERE item_status = 'uploaded';
-        """)
-        # stage 2 columns, added in place so databases created by stage 1 keep every row
-        _add_columns(c, "bulk_batches", {
-            "run_state": "TEXT NOT NULL DEFAULT 'idle' CHECK(run_state IN ('idle','running','paused','done'))"})
-        _add_columns(c, "bulk_items", {
-            "process_status": "TEXT NOT NULL DEFAULT 'waiting' "
-                              "CHECK(process_status IN ('waiting','processing','review','failed','skipped'))",
-            "process_message": "TEXT NOT NULL DEFAULT ''",
-            "invoice_key": "TEXT NOT NULL DEFAULT ''",
-            "processed_at": "TEXT",
-            "confidence": "INTEGER", "confidence_level": "TEXT NOT NULL DEFAULT ''",
-            "check_payload": "TEXT NOT NULL DEFAULT ''", "checked_at": "TEXT",
-            "send_status": "TEXT NOT NULL DEFAULT ''", "send_message": "TEXT NOT NULL DEFAULT ''",
-            "output_no": "TEXT NOT NULL DEFAULT ''"})
-        _add_columns(c, "bulk_batches", {"send_state": "TEXT NOT NULL DEFAULT 'idle'"})
-
-
-def _add_columns(c: sqlite3.Connection, table: str, cols: dict[str, str]) -> None:
-    have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
-    for name, ddl in cols.items():
-        if name not in have:
-            c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+    """The tables come from supabase/schema.sql; this only makes sure they exist (once per process)."""
+    db.ensure_schema()
 
 
 def bulk_root() -> Path:
@@ -126,12 +78,12 @@ def _batch_dir(batch_id: str) -> Path:
 
 
 # ------------------------------------------------------------------ helpers
-def _tx(c: sqlite3.Connection) -> None:
+def _tx(c: Any) -> None:
     """Start a write transaction now, so checks and changes happen as one step (count limit, positions)."""
     c.execute("BEGIN IMMEDIATE")
 
 
-def _get_batch(c, batch_id: str, user, *, write: bool) -> sqlite3.Row:
+def _get_batch(c, batch_id: str, user, *, write: bool) -> dict:
     row = c.execute("SELECT * FROM bulk_batches WHERE batch_id=?", (batch_id,)).fetchone()
     if row is None or (row["owner_user_id"] != user["id"] and (write or user["role"] != "admin")):
         raise HTTPException(404, "Batch not found.")       # same answer for "missing" and "not yours"
@@ -144,7 +96,7 @@ def _require_editable(batch) -> None:
                                   "message": "This batch is queued; its files and order can no longer be changed."})
 
 
-def _items(c, batch_id: str, status: str = "uploaded") -> list[sqlite3.Row]:
+def _items(c, batch_id: str, status: str = "uploaded") -> list[dict]:
     order = "queue_position" if status == "uploaded" else "updated_at, item_id"
     return c.execute(f"SELECT * FROM bulk_items WHERE batch_id=? AND item_status=? ORDER BY {order}",
                      (batch_id, status)).fetchall()
@@ -525,7 +477,7 @@ def drain(limit: int = 1000) -> int:
     return n
 
 
-def _claim_next(c: sqlite3.Connection) -> sqlite3.Row | None:
+def _claim_next(c: Any) -> dict | None:
     _tx(c)
     row = c.execute(
         "SELECT i.*, b.owner_user_id FROM bulk_items i JOIN bulk_batches b ON b.batch_id = i.batch_id "
@@ -585,7 +537,7 @@ def process_next() -> bool:
         return True
 
 
-def _read_item(item: sqlite3.Row) -> tuple[str, str, str, tuple | None]:
+def _read_item(item: dict) -> tuple[str, str, str, tuple | None]:
     """Returns (process_status, message, invoice_key, confidence). All reading is delegated to the single-upload engine."""
     from backend.api import invoices                       # late import: invoices never imports bulk
     owner = db.user_by_id(item["owner_user_id"])
@@ -663,7 +615,7 @@ def mark_checked(batch_id: str, item_id: int, body: CheckedIn, user=Depends(curr
     return view
 
 
-def _sendable(c, batch_id: str) -> list[sqlite3.Row]:
+def _sendable(c, batch_id: str) -> list[dict]:
     return c.execute("SELECT * FROM bulk_items WHERE batch_id=? AND item_status='uploaded' AND process_status='review' "
                      "AND check_payload<>'' AND send_status IN ('','failed') ORDER BY queue_position", (batch_id,)).fetchall()
 
@@ -778,7 +730,7 @@ def run_send(batch_id: str) -> None:
                 c.execute("UPDATE bulk_batches SET send_state='done', updated_at=? WHERE batch_id=?", (db.iso(db.now()), batch_id))
 
 
-def _send_item(owner, r: sqlite3.Row) -> tuple[str, str, str]:
+def _send_item(owner, r: dict) -> tuple[str, str, str]:
     """Rebuild the confirmed invoice from the stored original PDF + the person's confirmed values, give it the next
     voucher number, re-run the normal readiness checks, then call the single-invoice Generate step."""
     from backend.api import invoices
