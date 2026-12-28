@@ -1,32 +1,34 @@
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Files, IndianRupee, Users } from "lucide-react";
+import { CheckCircle2, Clock, Download, FileSpreadsheet, FileText, Package, Users } from "lucide-react";
 import { FileLink } from "@/components/FileLink";
 import { ErrorPanel } from "@/components/QueryState";
 import { PageHeader } from "@/components/PageHeader";
-import { RecentInvoices } from "@/components/RecentInvoices";
+import { RecentBatches, batchStats } from "@/components/RecentBatches";
 import { StatCard } from "@/components/StatCard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useQuery } from "@/hooks/useQuery";
+import { bulkService } from "@/services/bulk";
 import { dashboardService } from "@/services/dashboard";
 
 export function AdminDashboard() {
   const stats = useQuery(dashboardService.admin);
-  const recent = useQuery(dashboardService.adminInvoices);
+  const batches = useQuery(() => bulkService.list(true));
   const s = stats.data;
-  const error = stats.error ?? recent.error;
+  const error = stats.error ?? batches.error;
+  const items = batches.data?.items ?? [];
+  const b = batchStats(items);
   return (
     <>
-      <PageHeader title="Business overview" description="All users, invoices and the master DayBook."
+      <PageHeader title="Business overview" description="All users, their bulk upload batches and the master DayBook."
         actions={<Button asChild variant="outline"><FileLink href="/api/admin/daybook/download"><Download aria-hidden />Download DayBook.xlsx</FileLink></Button>} />
-      {error ? <ErrorPanel message={error} onRetry={() => { stats.reload(); recent.reload(); }} /> : (
+      {error ? <ErrorPanel message={error} onRetry={() => { stats.reload(); batches.reload(); }} /> : (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Invoices" value={s?.invoices} icon={Files} loading={stats.loading} />
-            <StatCard label="Generated" value={s?.by_status.Generated} icon={CheckCircle2} loading={stats.loading} />
-            <StatCard label="Need attention" value={s ? (s.by_status.Failed ?? 0) + (s.by_status["Partially completed"] ?? 0) : undefined}
-              hint="Failed or partially completed" icon={AlertTriangle} loading={stats.loading} />
-            <StatCard label="Generated value" value={s ? `₹ ${s.generated_amount}` : undefined} icon={IndianRupee} loading={stats.loading} />
+            <StatCard label="Batches" value={batches.data ? b.batches : undefined} icon={Package} loading={batches.loading} />
+            <StatCard label="In progress" value={batches.data ? b.inProgress : undefined} hint="Still to read, check or send" icon={Clock} loading={batches.loading} />
+            <StatCard label="Completed" value={batches.data ? b.completed : undefined} icon={CheckCircle2} loading={batches.loading} />
+            <StatCard label="Invoices added" value={batches.data ? b.added : undefined} hint="Added to the DayBook" icon={FileText} loading={batches.loading} />
           </div>
           <div className="grid gap-3 lg:grid-cols-3">
             <Card className="lg:col-span-2">
@@ -45,11 +47,10 @@ export function AdminDashboard() {
               <CardHeader><CardTitle className="flex items-center gap-2"><Users className="size-4" aria-hidden />Users</CardTitle></CardHeader>
               <CardContent>
                 <p className="text-2xl font-semibold tabular-nums">{s?.users.active ?? "—"}<span className="text-sm font-normal text-muted-foreground"> active of {s?.users.total ?? "—"}</span></p>
-                {!!s?.unassigned_historical && <p className="mt-2 text-xs text-muted-foreground">{s.unassigned_historical} historical invoice(s) have no owner.</p>}
               </CardContent>
             </Card>
           </div>
-          {!recent.loading && recent.data && <RecentInvoices items={recent.data.recent} showOwner />}
+          {!batches.loading && batches.data && <RecentBatches items={items} base="/admin" showOwner />}
         </div>
       )}
     </>

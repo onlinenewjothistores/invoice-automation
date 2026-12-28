@@ -11,7 +11,7 @@ let routes: Record<string, Handler> = {};
 const calls: string[] = [];
 
 const user = (role: Role) => ({ id: 1, username: role === "admin" ? "boss" : "alice", full_name: role === "admin" ? "Boss Admin" : "Alice User", role, active: true });
-const userStats = { stats: { total: 0, "Pending review": 0, Generated: 0, "Partially completed": 0, Failed: 0, generated_amount: "0.00" }, recent: [] };
+const noBatches = { items: [], count: 0 };
 const adminStats = { invoices: 0, by_status: {}, generated_amount: "0.00", unassigned_historical: 0, users: { total: 2, active: 2 },
   daybook: { exists: true, entries: 0, total: "0.00", next_voucher: "AMZ/1407", last_backup: null, error: "" } };
 
@@ -45,7 +45,7 @@ describe("routing & auth", () => {
       "GET /auth/me": unauth,
       "POST /auth/login": () => ({ body: { user: user("admin") } }),
       "GET /admin/stats": () => ({ body: adminStats }),
-      "GET /dashboard": () => ({ body: userStats }),
+      "GET /bulk/batches?all=true": () => ({ body: noBatches }),
     });
     renderAt("/login");
     await userEvent.type(await screen.findByLabelText("Username"), "boss");
@@ -53,14 +53,15 @@ describe("routing & auth", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Business overview")).toBeInTheDocument();
     const navEl = screen.getByRole("navigation");
-    for (const t of ["Users", "DayBook Excel", "Settings", "Logs & errors", "All invoices"]) expect(navEl).toHaveTextContent(t);
+    for (const t of ["Users", "DayBook Excel", "Settings", "Logs & errors", "Bulk upload", "Batch history"]) expect(navEl).toHaveTextContent(t);
+    expect(navEl).not.toHaveTextContent("All invoices");   // bulk upload is the only way in: batches, not a flat invoice list
   });
 
   it("signs a normal user in to the user workspace without admin links", async () => {
     mockApi({
       "GET /auth/me": unauth,
       "POST /auth/login": () => ({ body: { user: user("user") } }),
-      "GET /dashboard": () => ({ body: userStats }),
+      "GET /bulk/batches": () => ({ body: noBatches }),
     });
     renderAt("/login");
     await userEvent.type(await screen.findByLabelText("Username"), "alice");
@@ -68,7 +69,8 @@ describe("routing & auth", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/Welcome, Alice User/)).toBeInTheDocument();
     const navEl = screen.getByRole("navigation");
-    expect(navEl).toHaveTextContent("My invoices");
+    expect(navEl).toHaveTextContent("Batch history");
+    expect(navEl).not.toHaveTextContent("My invoices");
     for (const t of ["Users", "DayBook Excel", "Settings", "Logs & errors"]) expect(navEl).not.toHaveTextContent(t);
   });
 
@@ -85,7 +87,7 @@ describe("routing & auth", () => {
   });
 
   it("blocks a normal user from admin pages and an admin from user pages", async () => {
-    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /dashboard": () => ({ body: userStats }) });
+    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /bulk/batches": () => ({ body: noBatches }) });
     renderAt("/admin/users");
     expect(await screen.findByText("Access denied")).toBeInTheDocument();
     expect(calls.some((c) => c.includes("/admin/"))).toBe(false);
@@ -96,14 +98,14 @@ describe("routing & auth", () => {
   });
 
   it("returns to login with a notice when the session expires mid-use", async () => {
-    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /dashboard": unauth });
+    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /bulk/batches": unauth });
     renderAt("/app");
     expect(await screen.findByText("Session ended")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("shows an error panel with retry when the API fails", async () => {
-    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /dashboard": () => ({ status: 500, body: { error: { message: "Server error" } } }) });
+    mockApi({ "GET /auth/me": () => ({ body: { user: user("user") } }), "GET /bulk/batches": () => ({ status: 500, body: { error: { message: "Server error" } } }) });
     renderAt("/app");
     expect(await screen.findByText("Could not load this data")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -112,7 +114,7 @@ describe("routing & auth", () => {
   it("logs out through the API and returns to the login page", async () => {
     mockApi({
       "GET /auth/me": () => ({ body: { user: user("user") } }),
-      "GET /dashboard": () => ({ body: userStats }),
+      "GET /bulk/batches": () => ({ body: noBatches }),
       "POST /auth/logout": () => ({ body: { ok: true } }),
     });
     renderAt("/app");
