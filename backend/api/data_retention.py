@@ -54,7 +54,7 @@ CATEGORIES: list[tuple[str, str, str]] = [
     ("logs", "Processing logs and cache", "logs"),
 ]
 PRESERVED = [
-    "Application source code (src, backend, frontend, tests) and installed dependencies (.venv, node_modules)",
+    "Application source code (src, backend, source, web, tests) and installed dependencies (.venv, node_modules)",
     "Configuration: config.py, requirements, the original DayBook template and the reference invoice",
     "User accounts, sign-in key and these Data Management settings (instance folder)",
     "The protected deletion audit log",
@@ -235,7 +235,7 @@ def is_due(s: dict, now: datetime) -> bool:
 # ---------------------------------------------------------------- approved-directory checks
 def protected_paths() -> list[Path]:
     b = config.BASE_DIR
-    paths = [b / n for n in ("src", "backend", "frontend", "ui", "tests", "templates", ".venv", ".streamlit", ".git",
+    paths = [b / n for n in ("src", "backend", "frontend", "source", "web", "deploy", "ui", "tests", "templates", ".venv", ".streamlit", ".git",
                              "config.py", "app.py", "requirements.txt", "pytest.ini", "README.md")]
     paths += [config.TEMPLATE_DIR, config.EXCEL_TEMPLATE_PATH, config.REFERENCE_DIR, settings.instance_dir(),
               config.BASE_DIR / ".env", Path(sys.prefix), Path(sys.executable).parent, Path(__file__).parent]

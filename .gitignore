@@ -16,8 +16,8 @@ node_modules/
 __pycache__/
 *.pyc
 .pytest_cache/
-frontend/node_modules/
-frontend/dist_backup*/
+source/node_modules/
+source/dist_backup*/
 frontend_dist_backup*/
 
 # backups and archives

@@ -1,4 +1,4 @@
-"""FastAPI application: JSON API under /api, and (production) the built React app from frontend/dist."""
+"""FastAPI application: JSON API under /api, and (production) the built React app from web/."""
 from __future__ import annotations
 
 import logging
@@ -14,7 +14,7 @@ import config
 
 from backend.api import admin, auth, bulk, data_management, data_retention, db, invoices, ocr_settings, settings
 
-FRONTEND_DIST = config.BASE_DIR / "frontend" / "dist"
+FRONTEND_DIST = config.BASE_DIR / "web"
 
 
 @asynccontextmanager

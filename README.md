@@ -12,8 +12,8 @@ cd C:\projects\amazon_invoice_poc
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-npm --prefix frontend ci
-npm --prefix frontend run build          # builds frontend/dist
+npm --prefix source ci
+npm --prefix source run build          # builds web/
 python -m backend.manage create-admin admin   # asks for the password (hidden); never stored in code
 ```
 
@@ -28,9 +28,9 @@ Optional environment variables: `APP_HOST`, `APP_PORT`, `APP_SECRET_KEY` (otherw
 Development (separate processes):
 ```powershell
 python -m backend --dev                  # API with auto-reload on :8000
-npm --prefix frontend run dev            # Vite on http://localhost:5173, proxies /api to :8000
+npm --prefix source run dev            # Vite on http://localhost:5173, proxies /api to :8000
 ```
-Tests: `pytest` (backend + business logic) and `npm --prefix frontend test` (frontend).
+Tests: `pytest` (backend + business logic) and `npm --prefix source test` (frontend).
 
 ## Roles
 | | Admin | User |
@@ -50,7 +50,7 @@ server-side as an HMAC (30 min idle / 12 h absolute, revoked on logout, password
 5 failed sign-ins. The signing key and user database live in `instance/` (git-ignored) or `APP_SECRET_KEY`.
 
 ## Architecture
-`frontend/` (React, TypeScript, Vite, Tailwind, shadcn-style components) talks to `backend/api/` (thin FastAPI layer).
+`source/` (React (screen source; built into `web/`), TypeScript, Vite, Tailwind, shadcn-style components) talks to `backend/api/` (thin FastAPI layer).
 The API only calls the existing modules below; no business rule or calculation is duplicated in the API or in React.
 
 ## Modules (`src/`)

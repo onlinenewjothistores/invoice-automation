@@ -1,5 +1,5 @@
 """Production:   python -m backend            (one process: FastAPI + built React app, http://127.0.0.1:8000)
-Development:  python -m backend --dev      (API only with auto-reload; run `npm run dev` in frontend/ separately)"""
+Development:  python -m backend --dev      (API only with auto-reload; run `npm run dev` in source/ separately)"""
 from __future__ import annotations
 
 import os
