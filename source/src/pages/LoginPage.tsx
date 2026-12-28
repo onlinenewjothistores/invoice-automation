@@ -37,43 +37,33 @@ export function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-full lg:grid-cols-2">
-      <div className="hidden flex-col justify-between bg-sidebar p-10 text-sidebar-foreground lg:flex">
-        <div className="flex items-center gap-2.5 text-white">
-          <div className="grid size-9 place-items-center rounded-md bg-white/10"><Receipt className="size-5" aria-hidden /></div>
-          <span className="text-lg font-semibold">Invoice Automation</span>
+    <div className="flex min-h-full flex-col bg-card">
+      <div className="flex flex-1 flex-col items-center px-4 pt-8 pb-10">
+        <div className="mb-5 flex items-center gap-2">
+          <Receipt className="size-8 text-brand" aria-hidden />
+          <span className="text-2xl font-bold tracking-tight">Invoice Automation</span>
         </div>
-        <div>
-          <h2 className="max-w-md text-3xl font-semibold leading-tight text-white">Amazon supplier invoices to GST invoices and DayBook, in one reviewed workflow.</h2>
-          <p className="mt-4 max-w-md text-sm text-sidebar-foreground/80">Upload, review, confirm. Each confirmed invoice produces the GST PDF and exactly one DayBook entry.</p>
-        </div>
-        <p className="text-xs text-sidebar-foreground/60">NEW JOTHI STORES LLP</p>
-      </div>
-
-      <div className="flex items-center justify-center p-6">
-        <form onSubmit={submit} className="w-full max-w-sm space-y-5" noValidate>
+        <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-lg border border-border p-6" noValidate>
           <div>
-            <div className="mb-6 flex items-center gap-2 lg:hidden">
-              <div className="grid size-8 place-items-center rounded-md bg-primary"><Receipt className="size-4 text-white" aria-hidden /></div>
-              <span className="font-semibold">Invoice Automation</span>
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+            <h1 className="text-[28px] leading-tight">Sign in</h1>
             <p className="mt-1 text-sm text-muted-foreground">Use the account created by your administrator.</p>
           </div>
           {expired && !error && <Alert variant="warning" title="Session ended">Your session expired. Please sign in again.</Alert>}
           {notice && !expired && !error && <Alert variant="info">{notice}</Alert>}
           {error && <Alert variant="error">{error}</Alert>}
           <div className="space-y-1.5">
-            <Label htmlFor="username">Username</Label>
+            <Label htmlFor="username" className="font-bold">Username</Label>
             <Input id="username" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} required aria-invalid={!!error} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password" className="font-bold">Password</Label>
             <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required aria-invalid={!!error} />
           </div>
           <Button type="submit" className="w-full" size="lg" loading={busy} disabled={!username.trim() || !password}>Sign in</Button>
         </form>
+        <p className="mt-6 max-w-sm text-center text-xs text-muted-foreground">Amazon supplier invoices to GST invoices and DayBook. Upload, review, confirm.</p>
       </div>
+      <footer className="border-t border-border bg-muted py-5 text-center text-xs text-muted-foreground">NEW JOTHI STORES LLP</footer>
     </div>
   );
 }

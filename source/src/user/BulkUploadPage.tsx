@@ -298,7 +298,7 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
             {it.process_status === "review" && it.invoice_key && it.send_status !== "added" && (
               <Link to={`${base}/new-invoice?resume=${encodeURIComponent(it.invoice_key)}&bulk=${batchId}&item=${it.item_id}`} aria-label={`${it.checked ? "Re-check" : "Check"} ${it.invoice_key}`}
                 className={it.checked ? "inline-flex items-center gap-1 rounded-full border border-input px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted"
-                  : "inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"}>
+                  : "inline-flex items-center gap-1 rounded-full border border-cta-border bg-cta px-2 py-0.5 text-xs font-medium text-cta-foreground hover:bg-cta-hover"}>
                 <PlayCircle className="size-3.5" aria-hidden />{it.checked ? "Re-check" : "Check"}
               </Link>
             )}

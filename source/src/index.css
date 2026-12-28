@@ -1,39 +1,47 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+
 
 @theme {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-background: #f5f7fa;
-  --color-foreground: #0f1b33;
+  --font-sans: "Amazon Ember", Arial, "Helvetica Neue", Helvetica, sans-serif;
+  --color-background: #eaeded;
+  --color-foreground: #0f1111;
   --color-card: #ffffff;
-  --color-card-foreground: #0f1b33;
-  --color-primary: #1e2f5c;            /* navy */
+  --color-card-foreground: #0f1111;
+  --color-primary: #232f3e;            /* Amazon navy */
   --color-primary-foreground: #ffffff;
-  --color-primary-hover: #17254a;
-  --color-secondary: #e9edf5;
-  --color-secondary-foreground: #1e2f5c;
-  --color-muted: #eef1f6;
-  --color-muted-foreground: #5b6783;
-  --color-accent: #e3e9f6;
-  --color-accent-foreground: #1e2f5c;
-  --color-border: #dde2ec;
-  --color-input: #cfd6e4;
-  --color-ring: #3b5bb5;
-  --color-destructive: #b42318;
+  --color-primary-hover: #131921;
+  --color-secondary: #f0f2f2;
+  --color-secondary-foreground: #0f1111;
+  --color-muted: #f3f3f3;
+  --color-muted-foreground: #565959;
+  --color-accent: #e3e6e6;
+  --color-accent-foreground: #0f1111;
+  --color-border: #d5d9d9;
+  --color-input: #888c8c;
+  --color-ring: #007185;
+  --color-destructive: #b12704;
   --color-destructive-foreground: #ffffff;
-  --color-success: #0f7b45;
+  --color-success: #067d62;
   --color-warning: #a15c07;
-  --color-sidebar: #12203f;
-  --color-sidebar-foreground: #c9d3ea;
-  --color-sidebar-active: #243a73;
+  --color-sidebar: #ffffff;
+  --color-sidebar-foreground: #0f1111;
+  --color-sidebar-active: #eaeded;
+  --color-cta: #ffd814;                /* yellow action button */
+  --color-cta-hover: #f7ca00;
+  --color-cta-border: #fcd200;
+  --color-cta-foreground: #0f1111;
+  --color-topbar: #131921;
+  --color-brand: #ff9900;              /* orange accent */
   --radius-md: 0.5rem;
   --radius-lg: 0.625rem;
 }
 
 html, body, #root { height: 100%; }
 body { background: var(--color-background); color: var(--color-foreground); font-family: var(--font-sans);
-  font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; }
+  -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+input:not([type="checkbox"], [type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none; border-color: #e77600; box-shadow: 0 0 0 3px rgb(228 121 17 / 0.5); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }

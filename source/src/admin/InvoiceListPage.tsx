@@ -173,7 +173,7 @@ function Row({ r, pdfOnly }: { r: HistoryItem; pdfOnly: boolean }) {
         <div className="flex items-center justify-end gap-1.5">
           {r.can_resume && (
             <ContinueLink invoiceKey={r.key}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm hover:bg-primary/90" />
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-cta-border bg-cta px-3 text-xs font-medium text-cta-foreground shadow-sm hover:bg-cta-hover" />
           )}
           {r.has_pdf && <Button asChild variant="outline" size="sm"><FileLink href={invoiceService.pdfUrl(r.key)} download aria-label={`Download PDF ${r.amazon_invoice_no}`}><Download aria-hidden />PDF</FileLink></Button>}
           <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground"><FileLink href={adminService.sourceUrl(r.key)} target="_blank" rel="noreferrer" aria-label={`View Amazon PDF ${r.amazon_invoice_no}`}><FileText aria-hidden />Amazon</FileLink></Button>

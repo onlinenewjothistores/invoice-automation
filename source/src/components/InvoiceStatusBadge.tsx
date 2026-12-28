@@ -18,7 +18,7 @@ export function ContinueLink({ invoiceKey, className }: { invoiceKey: string; cl
   const base = useLocation().pathname.startsWith("/admin") ? "/admin" : "/app";
   return (
     <Link to={`${base}/new-invoice?resume=${encodeURIComponent(invoiceKey)}`} aria-label={`Continue ${invoiceKey}`}
-      className={className ?? "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"}>
+      className={className ?? "inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-cta-border bg-cta px-2 py-0.5 text-xs font-medium text-cta-foreground hover:bg-cta-hover"}>
       <PlayCircle className="size-3.5" aria-hidden />Continue
     </Link>
   );
