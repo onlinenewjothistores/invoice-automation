@@ -180,17 +180,36 @@ def _tempfile(suffix: str) -> Path:
     return Path(name)
 
 
+_EXPORT_TABLES = ("users", "invoice_owners", "bulk_batches", "bulk_items", "app_settings", "app_documents",
+                  "retention_settings", "retention_runs", "retention_audit", "audit")
+_NEVER_EXPORT = {"password_hash"}
+
+
+def _export_tables() -> dict[str, str]:
+    """Every data table as JSON text. Secrets (password hashes) are removed; sessions are not exported at all."""
+    import json
+    out: dict[str, str] = {}
+    with db.conn() as c:
+        for t in _EXPORT_TABLES:
+            rows = [{k: v for k, v in dict(r).items() if k not in _NEVER_EXPORT} for r in c.execute(f"SELECT * FROM {t}").fetchall()]
+            out[t] = json.dumps(rows, indent=1, ensure_ascii=False, default=str)
+    return out
+
+
 @router.get("/backup/download")
 def backup_download(user=Depends(require_admin)):
-    """Admin-only, read-only: a dated zip of the sign-in key, DayBook, PDFs, reports and uploads. (The database is in
-    Supabase and is backed up there.)
+    """Admin-only, read-only: a dated zip of the sign-in key, DayBook, PDFs, reports, uploads and a JSON export of the
+    Supabase tables (database/<table>.json; password hashes and login sessions are left out on purpose).
     Nothing is changed or deleted; the zip is built in a temp file that is removed after the download."""
     from backend.api import settings
     inst = settings.instance_dir()
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     tmp = _tempfile(".zip")
+    tables = _export_tables()                             # read before the lock: a slow database must not block invoicing
     with RECORDS_LOCK:                                    # no invoice is written while we copy
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, text in tables.items():
+                z.writestr(f"database/{name}.json", text)
             key = inst / "auth_secret.key"
             if key.exists():
                 z.write(key, "instance/auth_secret.key")
