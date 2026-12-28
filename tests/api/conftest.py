@@ -41,6 +41,9 @@ def _empty_all_tables() -> None:
             "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type='BASE TABLE'").fetchall()]
         if names:
             c.execute("TRUNCATE " + ", ".join(f'"{n}"' for n in names) + " RESTART IDENTITY CASCADE")
+        for st in db.split_sql(db.SCHEMA_FILE.read_text(encoding="utf-8")):      # put back the rows the schema itself seeds
+            if st.lstrip().upper().startswith("INSERT"):
+                c.execute(st)
 
 
 @pytest.fixture(autouse=True)
