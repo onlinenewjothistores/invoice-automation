@@ -147,12 +147,13 @@ def _summary(c, batch_id: str, b) -> dict:
     """What is left to do in a batch. A batch is COMPLETED when something was added and nothing is left to read,
     check, send or retry (skipped files do not count: they can never be posted)."""
     r = c.execute(
-        "SELECT SUM(send_status='added') added,"
-        " SUM(process_status='review' AND check_payload='' AND send_status<>'added') to_check,"
-        " SUM(process_status='review' AND check_payload<>'' AND send_status<>'added') checked,"
-        " SUM(send_status='failed') send_failed,"
-        " SUM(process_status='skipped') skipped, SUM(process_status='failed') failed,"
-        " SUM(process_status IN ('waiting','processing')) unread "
+        "SELECT COUNT(*) FILTER (WHERE send_status='added') added,"
+        " COUNT(*) FILTER (WHERE process_status='review' AND check_payload='' AND send_status<>'added') to_check,"
+        " COUNT(*) FILTER (WHERE process_status='review' AND check_payload<>'' AND send_status<>'added') checked,"
+        " COUNT(*) FILTER (WHERE send_status='failed') send_failed,"
+        " COUNT(*) FILTER (WHERE process_status='skipped') skipped,"
+        " COUNT(*) FILTER (WHERE process_status='failed') failed,"
+        " COUNT(*) FILTER (WHERE process_status IN ('waiting','processing')) unread "
         "FROM bulk_items WHERE batch_id=? AND item_status='uploaded'", (batch_id,)).fetchone()
     s = {k: int(r[k] or 0) for k in ("added", "to_check", "checked", "send_failed", "skipped", "failed", "unread")}
     s["completed"] = (s["added"] > 0 and not (s["to_check"] or s["checked"] or s["failed"] or s["unread"])
