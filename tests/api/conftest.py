@@ -21,18 +21,23 @@ def _test_schema():
     schema = "t_" + uuid.uuid4().hex[:12]
     saved = {k: os.environ.get(k) for k in ("APP_DATABASE_URL", "APP_DATABASE_SCHEMA")}
     os.environ["APP_DATABASE_URL"], os.environ["APP_DATABASE_SCHEMA"] = url, schema
+
+    def restore():                       # tests that need no database must not inherit this address
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     try:
         db.init()
+        restore()
         yield url, schema
     finally:
+        os.environ["APP_DATABASE_URL"], os.environ["APP_DATABASE_SCHEMA"] = url, schema
         try:
             db.drop_schema(schema)
         finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+            restore()
 
 
 def _empty_all_tables() -> None:

@@ -28,7 +28,8 @@ def _load_dotenv() -> None:
             os.environ.setdefault(k.strip(), v)
 
 
-_load_dotenv()
+if os.environ.get("APP_LOAD_DOTENV", "1") != "0":      # tests switch this off: .env holds the live database
+    _load_dotenv()
 SESSION_IDLE_MINUTES = int(os.environ.get("APP_SESSION_IDLE_MINUTES", "30"))
 SESSION_MAX_HOURS = int(os.environ.get("APP_SESSION_MAX_HOURS", "12"))
 COOKIE_NAME = "aia_session"

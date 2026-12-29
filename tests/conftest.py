@@ -9,6 +9,13 @@ from pathlib import Path
 import pymupdf
 import pytest
 
+from tests import db_guard
+
+try:
+    db_guard.isolate()               # before anything imports backend/: .env (live database) is never loaded
+except db_guard.UnsafeTestDatabase as exc:
+    pytest.exit(f"Tests refused to run: {exc}", returncode=4)
+
 REAL_DIR = Path(__file__).parent / "fixtures" / "real"
 REAL = {p.name.split("_")[0]: p for p in REAL_DIR.glob("*.PDF")} if REAL_DIR.exists() else {}
 
