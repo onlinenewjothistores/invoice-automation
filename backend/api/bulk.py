@@ -640,8 +640,8 @@ def preview_invoice(batch_id: str, item_id: int, user=Depends(current_user)):
         item = c.execute("SELECT * FROM bulk_items WHERE item_id=? AND batch_id=? AND item_status='uploaded'", (item_id, batch_id)).fetchone()
     if item is None:
         raise HTTPException(404, "Item not found.")
-    if item["process_status"] != "review":
-        raise HTTPException(409, "Only invoices that were read successfully can be previewed.")
+    if item["process_status"] not in ("review", "skipped"):
+        raise HTTPException(409, "Only invoices that were read successfully (or skipped as already billed) can be previewed.")
     try:
         data = Path(item["stored_file_path"]).read_bytes()
     except OSError:
@@ -654,6 +654,11 @@ def preview_invoice(batch_id: str, item_id: int, user=Depends(current_user)):
         else:
             meta = OutputMeta("", inv.invoice_date, "", default_particulars(inv))
         issued = issued_number(inv.invoice_number)
+        if not issued and item["process_status"] == "skipped":          # already billed before: show the number it was billed under
+            try:
+                issued = original_daybook.find_original(inv.invoice_number) or None
+            except Exception:
+                issued = None
         meta.invoice_no = issued or suggest_invoice_no(next_invoice_serial(), meta.invoice_date or inv.invoice_date)
         pdf = pdf_generator.render(build_document(inv, meta))
     except HTTPException:

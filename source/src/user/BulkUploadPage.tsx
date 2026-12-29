@@ -305,7 +305,7 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
                 </Button>
               </span>
             )}
-            {it.process_status === "review" && it.send_status !== "added" && (
+            {(it.process_status === "review" || it.process_status === "skipped") && it.send_status !== "added" && (
               <Button variant="outline" size="sm" className="h-7 gap-1 rounded-full px-2.5 text-xs" disabled={previewing}
                 title="Preview the tax invoice PDF (nothing is saved or numbered)" aria-label={`Preview tax invoice ${it.filename}`}
                 onClick={() => void preview()}>
