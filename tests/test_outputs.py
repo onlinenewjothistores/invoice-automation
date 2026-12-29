@@ -169,3 +169,9 @@ def test_non_zero_shipping_added_into_product_line(tmp_path):
     with pdfplumber.open(io.BytesIO(render(doc))) as pdf:
         text = pdf.pages[0].extract_text()
     assert "Shipping" not in text and "2,079.00" in text and "1,761.86" in text and "317.14" in text
+
+
+def test_whole_quantities_and_rates_print_as_plain_numbers():
+    from decimal import Decimal
+    from src.gst_calculator import fmt_qty
+    assert [fmt_qty(Decimal(v)) for v in ("1", "2.0", "10", "100", "1.5")] == ["1", "2", "10", "100", "1.5"]

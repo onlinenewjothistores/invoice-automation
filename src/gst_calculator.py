@@ -59,7 +59,7 @@ def fmt_money(v: Decimal | None) -> str:
 def fmt_qty(v: Decimal | None) -> str:
     if v is None:
         return ""
-    return str(v.normalize()) if v == v.to_integral() else str(v)
+    return f"{v.normalize():f}" if v == v.to_integral() else str(v)     # "10", never "1E+1"
 
 
 @dataclass
