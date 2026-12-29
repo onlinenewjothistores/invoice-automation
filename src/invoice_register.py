@@ -1,6 +1,6 @@
 """Duplicate-invoice protection.
 
-A small JSON register (output/reports/invoice_register.json) records which Amazon
+A small JSON register (database document "invoice_register"; output/reports/invoice_register.json without a database) records which Amazon
 invoice was issued under which NEW JOTHI invoice number. It stores invoice numbers,
 dates and output filenames only – no customer data.
 """
@@ -12,19 +12,22 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from src.safe_io import atomic_write_text, locked
+from src.safe_io import locked, read_doc, write_doc
 
 
 class InvoiceRegister:
     def __init__(self, path: Path | None = None):
         self.path = path or config.INVOICE_REGISTER_PATH
+        self._doc = None if path else "invoice_register"        # default = database documents; explicit path = files
+        self._num_doc = None if path else "numbering"
 
     def load(self) -> dict[str, dict]:
-        if not self.path.exists():
+        text = read_doc(self._doc, self.path)
+        if not text:
             return {}
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            return json.loads(text)
+        except json.JSONDecodeError:
             return {}
 
     def entry_for_amazon(self, amazon_invoice_no: str) -> dict | None:
@@ -44,15 +47,15 @@ class InvoiceRegister:
 
     def get_saved_next(self) -> int | None:
         try:
-            return int(json.loads(self._settings_path.read_text(encoding="utf-8"))["next_serial"])
-        except (OSError, ValueError, KeyError, TypeError):
+            return int(json.loads(read_doc(self._num_doc, self._settings_path) or "")["next_serial"])
+        except (ValueError, KeyError, TypeError):
             return None
 
     @locked
     def set_next_serial(self, n: int) -> None:
         if n < 1:
             raise ValueError("Serial number must be 1 or more.")
-        atomic_write_text(self._settings_path, json.dumps({"next_serial": int(n)}))
+        write_doc(self._num_doc, self._settings_path, json.dumps({"next_serial": int(n)}))
 
     def next_serial(self) -> int | None:
         """Number to pre-fill for the next upload: the saved 'next' setting, but never
@@ -83,7 +86,7 @@ class InvoiceRegister:
             "generated_at": datetime.now().isoformat(timespec="seconds"),
             "files": sorted(set(keep) | set(files)),
         }
-        atomic_write_text(self.path, json.dumps(data, indent=2))
+        write_doc(self._doc, self.path, json.dumps(data, indent=2))
         used = self.serial_of(output_invoice_no)
         if used is not None and used + 1 > (self.get_saved_next() or 0):
             self.set_next_serial(used + 1)          # following upload continues the series

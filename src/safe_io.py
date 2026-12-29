@@ -24,6 +24,40 @@ from pathlib import Path
 RECORDS_LOCK = threading.RLock()
 
 
+# ---- record documents (invoice history, register, numbering)
+# In production these three JSON documents live in the database (table app_documents) so numbering and history survive a
+# server move or a bad disk. The app registers a store at start-up (backend/api/db.py). Without a store, or when a caller
+# passes an explicit file path (scripts, unit tests), the same JSON is kept in a file exactly as before.
+_store = None
+
+
+def set_document_store(store) -> None:
+    """store needs: available() -> bool, get(name) -> str | None, put(name, text)."""
+    global _store
+    _store = store
+
+
+def store_active() -> bool:
+    return _store is not None and bool(_store.available())
+
+
+def read_doc(name: str | None, path: Path) -> str | None:
+    """JSON text of a record document, or None when it does not exist yet. name=None means 'this file only'."""
+    if name and store_active():
+        return _store.get(name)
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def write_doc(name: str | None, path: Path, text: str) -> None:
+    if name and store_active():
+        _store.put(name, text)
+    else:
+        atomic_write_text(path, text)
+
+
 def locked(fn):
     """Run the decorated function while holding RECORDS_LOCK."""
     @functools.wraps(fn)

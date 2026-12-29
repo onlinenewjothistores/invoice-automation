@@ -1,6 +1,7 @@
 import json
 
 import config
+from src import safe_io
 from backend.api import db
 from tests.api.test_workflow import run_to_end, upload
 
@@ -37,8 +38,7 @@ def test_users_only_see_their_own_invoices(app_client, pdf_bytes, free_invoices)
 def test_historical_invoices_without_ownership_are_admin_only(app_client):
     hist = {"PGVN-900": {"key": "x", "amazon_invoice_no": "PGVN-900", "status": "Generated", "customer": "Old Customer",
                          "amount": "100.00", "output_invoice_no": "AMZ/1300/26-27", "updated_at": "2026-12-01T00:00:00"}}
-    config.HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    config.HISTORY_PATH.write_text(json.dumps(hist), encoding="utf-8")
+    safe_io.write_doc("invoice_history", config.HISTORY_PATH, json.dumps(hist))
     alice, admin = app_client("alice"), app_client("admin1")
     assert alice.get("/api/invoices").json()["count"] == 0
     assert alice.get("/api/invoices/PGVN-900").status_code == 404

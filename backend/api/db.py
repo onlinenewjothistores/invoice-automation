@@ -304,3 +304,30 @@ def audit(user, action: str, detail: str = "") -> None:
 def recent_audit(limit: int = 200):
     with conn() as c:
         return c.execute("SELECT at,username,action,detail FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+# ---- record documents (invoice history, register, numbering) live in app_documents
+class _DocumentStore:
+    def available(self) -> bool:
+        return bool(settings.database_url())
+
+    def get(self, name: str) -> str | None:
+        ensure_schema()
+        with conn() as c:
+            r = c.execute("SELECT body FROM app_documents WHERE name=?", (name,)).fetchone()
+        return r["body"] if r else None
+
+    def put(self, name: str, text: str) -> None:
+        ensure_schema()
+        with conn() as c:
+            c.execute("INSERT INTO app_documents(name, body, updated_at) VALUES(?,?,?) "
+                      "ON CONFLICT (name) DO UPDATE SET body=EXCLUDED.body, updated_at=EXCLUDED.updated_at",
+                      (name, text, iso(now())))
+
+
+def _register_document_store() -> None:
+    from src import safe_io
+    safe_io.set_document_store(_DocumentStore())
+
+
+_register_document_store()

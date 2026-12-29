@@ -1,4 +1,4 @@
-"""Processed-invoice history (local JSON, output/reports/invoice_history.json).
+"""Processed-invoice history (JSON document: database table app_documents in production, output/reports/invoice_history.json otherwise).
 
 One record per Amazon invoice number (re-uploading updates the same record – no
 duplicates). Failed uploads that never yielded an invoice number are keyed by filename.
@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import config
-from src.safe_io import atomic_write_text, locked
+from src.safe_io import locked, read_doc, write_doc
 from src.models import AmazonInvoice, FilenameInfo, OutputMeta
 
 PENDING, GENERATED, PARTIAL, FAILED = "Pending review", "Generated", "Partially completed", "Failed"
@@ -27,18 +27,20 @@ def _now() -> str:
 class InvoiceHistory:
     def __init__(self, path: Path | None = None):
         self.path = path or config.HISTORY_PATH
+        self._doc = None if path else "invoice_history"          # default = the database document; explicit path = that file
 
     # ---- storage
     def load(self) -> dict[str, dict]:
-        if not self.path.exists():
+        text = read_doc(self._doc, self.path)
+        if not text:
             return {}
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            return json.loads(text)
+        except json.JSONDecodeError:
             return {}
 
     def _save(self, data: dict) -> None:
-        atomic_write_text(self.path, json.dumps(data, indent=2))
+        write_doc(self._doc, self.path, json.dumps(data, indent=2))
 
     # ---- writes
     @locked

@@ -58,7 +58,7 @@ PRESERVED = [
     "Configuration: config.py, requirements, the original DayBook template and the reference invoice",
     "User accounts, sign-in key and these Data Management settings (instance folder)",
     "The protected deletion audit log",
-    "GST invoice numbering: numbering.json and the register entry holding the last issued number, "
+    "GST invoice numbering: the numbering record and the register entry holding the last issued number, "
     "so a number is never issued twice",
     "Folder structure (.gitkeep files and the empty DayBook layout)",
 ]
@@ -380,6 +380,27 @@ def _load_json(p: Path) -> dict:
         return {}
 
 
+def _doc_name(p: Path) -> str | None:
+    """History and register are database documents (app_documents) in production; None = a plain file."""
+    from src import safe_io
+    if not safe_io.store_active():
+        return None
+    return {Path(config.HISTORY_PATH).resolve(): "invoice_history",
+            Path(config.INVOICE_REGISTER_PATH).resolve(): "invoice_register"}.get(Path(p).resolve())
+
+
+def _load_records(p: Path) -> dict:
+    from src import safe_io
+    name = _doc_name(p)
+    if name is None:
+        return _load_json(p)
+    try:
+        d = json.loads(safe_io.read_doc(name, p) or "{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
 def _history_age(rec: dict) -> datetime | None:
     return _parse_ts(rec.get("updated_at") or rec.get("generated_at") or rec.get("created_at"))
 
@@ -414,7 +435,7 @@ def plan(cutoff: datetime) -> list[Category]:
     """Read-only: what a run with this cutoff WOULD delete. Used by the preview and by the run itself."""
     from src import excel_generator
     cats = {k: Category(k, label, loc) for k, label, loc in CATEGORIES}
-    history, register = _load_json(config.HISTORY_PATH), _load_json(config.INVOICE_REGISTER_PATH)
+    history, register = _load_records(config.HISTORY_PATH), _load_records(config.INVOICE_REGISTER_PATH)
 
     def guard(key, fn):
         try:
@@ -451,7 +472,7 @@ def plan(cutoff: datetime) -> list[Category]:
         for path, data, age, keep in ((config.HISTORY_PATH, history, _history_age, None),
                                       (config.INVOICE_REGISTER_PATH, register, lambda r: _parse_ts(r.get("generated_at")),
                                        _numbering_anchor(register))):
-            if not Path(path).exists():
+            if _doc_name(path) is None and not Path(path).exists():
                 continue
             _require_inside(path, config.REPORTS_DIR)
             old = [k for k, r in data.items() if k != keep and (t := age(r)) is not None and t < cutoff]
@@ -548,6 +569,20 @@ def _apply(a: Action, cutoff: datetime) -> tuple[int, int, int]:
         size = p.stat().st_size
         p.unlink()
         return 1, 0, size
+    if a.kind == "json_records" and _doc_name(a.path):
+        from src import safe_io
+        name, rp = _doc_name(a.path), Path(a.path).resolve()
+        text = safe_io.read_doc(name, a.path) or "{}"             # re-read just before writing
+        data = json.loads(text)
+        age = _history_age if rp == Path(config.HISTORY_PATH).resolve() else (lambda r: _parse_ts(r.get("generated_at")))
+        keep = _numbering_anchor(data) if rp == Path(config.INVOICE_REGISTER_PATH).resolve() else None
+        gone = [k for k in a.keys if k in data and k != keep and (t := age(data[k])) is not None and t < cutoff]
+        for k in gone:
+            del data[k]
+        new = json.dumps(data, indent=2)
+        if gone:
+            safe_io.write_doc(name, a.path, new)
+        return 0, len(gone), max(0, len(text) - len(new))
     if a.kind == "json_records":
         p = check_target(a.path, a.root, _json)
         before = p.stat().st_size

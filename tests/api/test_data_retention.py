@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import config
+from src import safe_io
 from backend.api import data_retention as dr
 from tests.api.conftest import PW
 from backend.api import db, drafts, settings
@@ -178,8 +179,8 @@ def test_full_application_data_deletion(data):
     tmp_file = put(data["REPORTS_DIR"] / "invoice_history.tmp", 10)
     rotated = put(data["LOG_DIR"] / "app.log.1", 10)
     put(data["INPUT_DIR"] / "notes.txt", 10)                                   # not an approved file type
-    config.HISTORY_PATH.write_text(json.dumps({"OLD-1": {"updated_at": ago(10)}, "NEW-1": {"updated_at": ago(0.2)}}))
-    config.INVOICE_REGISTER_PATH.write_text(json.dumps({
+    safe_io.write_doc("invoice_history", config.HISTORY_PATH, json.dumps({"OLD-1": {"updated_at": ago(10)}, "NEW-1": {"updated_at": ago(0.2)}}))
+    safe_io.write_doc("invoice_register", config.INVOICE_REGISTER_PATH, json.dumps({
         "OLD-1": {"output_invoice_no": "AMZ/1407/26-27", "generated_at": ago(10)},
         "OLD-2": {"output_invoice_no": "AMZ/1409/26-27", "generated_at": ago(9)},          # highest: kept
         "NEW-1": {"output_invoice_no": "AMZ/1408/26-27", "generated_at": ago(0.2)}}))
@@ -220,8 +221,8 @@ def test_full_application_data_deletion(data):
     from openpyxl import load_workbook
     ws = load_workbook(master)[config.REGISTER_SHEET]
     assert ws.cell(left.total_row, 5).value == f"=SUM(E{left.first_row}:E{left.total_row - 1})"
-    assert set(json.loads(config.HISTORY_PATH.read_text())) == {"NEW-1"}
-    assert set(json.loads(config.INVOICE_REGISTER_PATH.read_text())) == {"OLD-2", "NEW-1"}   # numbering anchor kept
+    assert set(json.loads(safe_io.read_doc("invoice_history", config.HISTORY_PATH))) == {"NEW-1"}
+    assert set(json.loads(safe_io.read_doc("invoice_register", config.INVOICE_REGISTER_PATH))) == {"OLD-2", "NEW-1"}   # numbering anchor kept
     assert (data["LOG_DIR"] / "app.log").read_text(encoding="utf-8").count("\n") == 1
     assert set(drafts._drafts) == {"new"}
     assert set(db.owners()) == {"NEW-1"}
