@@ -266,6 +266,15 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
   it: BulkItem; index: number; last: number; editable: boolean; busy: boolean; base: string; dragging: boolean; batchId?: string;
   onUp: () => void; onDown: () => void; onRemove: () => void; onDragStart: () => void; onDragEnd: () => void; onDrop: () => void;
 }) {
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  async function preview() {
+    if (!batchId) return;
+    setPreviewing(true); setPreviewError("");
+    try { await bulkService.previewInvoice(batchId, it.item_id); }
+    catch (e) { setPreviewError(e instanceof Error && e.message ? e.message : "The invoice could not be previewed."); }
+    finally { setPreviewing(false); }
+  }
   return (
     <li draggable={editable} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={(e) => editable && e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (editable) onDrop(); }}
       className={dragging ? "opacity-50" : undefined}>
@@ -275,6 +284,7 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium" title={it.filename}>{it.filename}</p>
           <p className="text-xs text-muted-foreground">{kb(it.size)}{it.send_message ? ` · ${it.send_message}` : it.message ? ` · ${it.message}` : ""}</p>
+          {previewError && <p role="alert" className="text-xs text-destructive">{previewError}</p>}
         </div>
         {!editable && (
           <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
@@ -294,6 +304,13 @@ function QueueRow({ it, index, last, editable, busy, base, dragging, batchId, on
                   <Download className="size-3.5" aria-hidden />Download
                 </Button>
               </span>
+            )}
+            {it.process_status === "review" && it.send_status !== "added" && (
+              <Button variant="outline" size="sm" className="h-7 gap-1 rounded-full px-2.5 text-xs" disabled={previewing}
+                title="Preview the tax invoice PDF (nothing is saved or numbered)" aria-label={`Preview tax invoice ${it.filename}`}
+                onClick={() => void preview()}>
+                {previewing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}Preview
+              </Button>
             )}
             {it.process_status === "review" && it.invoice_key && it.send_status !== "added" && (
               <Link to={`${base}/new-invoice?resume=${encodeURIComponent(it.invoice_key)}&bulk=${batchId}&item=${it.item_id}`} aria-label={`${it.checked ? "Re-check" : "Check"} ${it.invoice_key}`}

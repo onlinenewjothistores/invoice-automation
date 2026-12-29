@@ -621,6 +621,51 @@ def _sendable(c, batch_id: str) -> list[dict]:
                      "AND check_payload<>'' AND send_status IN ('','failed') ORDER BY queue_position", (batch_id,)).fetchall()
 
 
+@router.get("/batches/{batch_id}/items/{item_id}/preview")
+def preview_invoice(batch_id: str, item_id: int, user=Depends(current_user)):
+    """The tax invoice (GST PDF) exactly as it would be generated, shown BEFORE sending. Read-only: the PDF is built in
+    memory from the stored original + the person's checked values (or the extracted values if not checked yet).
+    Nothing is saved, no voucher number is reserved, no history/register/DayBook row is written."""
+    from types import SimpleNamespace
+    from fastapi.responses import Response
+    from src import pdf_generator
+    from src.excel_generator import default_particulars
+    from src.field_mapper import build_document
+    from src.invoice_processor import apply_output_rules, issued_number, next_invoice_serial
+    from src.models import OutputMeta
+    from src.pdf_extractor import extract_invoice
+    init_schema()
+    with db.conn() as c:
+        b = _get_batch(c, batch_id, user, write=False)
+        item = c.execute("SELECT * FROM bulk_items WHERE item_id=? AND batch_id=? AND item_status='uploaded'", (item_id, batch_id)).fetchone()
+    if item is None:
+        raise HTTPException(404, "Item not found.")
+    if item["process_status"] != "review":
+        raise HTTPException(409, "Only invoices that were read successfully can be previewed.")
+    try:
+        data = Path(item["stored_file_path"]).read_bytes()
+    except OSError:
+        raise HTTPException(409, "The stored file could not be read.")
+    try:
+        inv = extract_invoice(data)
+        apply_output_rules(inv)
+        if item["check_payload"]:
+            inv, meta = drafts.apply_edits(SimpleNamespace(result=SimpleNamespace(original=inv)), EditsIn(**json.loads(item["check_payload"])))
+        else:
+            meta = OutputMeta("", inv.invoice_date, "", default_particulars(inv))
+        issued = issued_number(inv.invoice_number)
+        meta.invoice_no = issued or suggest_invoice_no(next_invoice_serial(), meta.invoice_date or inv.invoice_date)
+        pdf = pdf_generator.render(build_document(inv, meta))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("preview failed for %s: %s", item["original_filename"], exc)
+        raise HTTPException(422, {"kind": "Preview not available", "message": f"The invoice could not be previewed: {exc}"}) from exc
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="Preview_{Path(item["original_filename"]).stem}.pdf"',
+        "Cache-Control": "no-store"})
+
+
 @router.get("/batches/{batch_id}/send-preview")
 def send_preview(batch_id: str, user=Depends(current_user)):
     """What 'Send all' would add: checked invoices in queue order with the voucher numbers they would get."""

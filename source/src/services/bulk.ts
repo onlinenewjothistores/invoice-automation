@@ -10,6 +10,8 @@ export const bulkService = {
   /** Excel with ONLY the DayBook rows this batch added. */
   viewInvoice: (key: string) => openApiFile(`/api/invoices/${encodeURIComponent(key)}/pdf?inline=true`, { newTab: true }),
   downloadInvoice: (key: string) => openApiFile(`/api/invoices/${encodeURIComponent(key)}/pdf`, { download: true }),
+  /** The tax invoice PDF as it would be generated (read-only: nothing is saved or numbered). Opens in a new tab. */
+  previewInvoice: (id: string, itemId: number) => openApiFile(`/api/bulk/batches/${id}/items/${itemId}/preview`, { newTab: true }),
   download: (id: string) => openApiFile(`/api/bulk/batches/${id}/daybook-export`, { download: `Batch_DayBook_${id.slice(0, 16)}.xlsx` }),
   get: (id: string) => api<BulkBatch>(`/bulk/batches/${id}`),
   create: () => api<BulkBatch>("/bulk/batches", { method: "POST" }),
