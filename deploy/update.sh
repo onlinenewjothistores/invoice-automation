@@ -4,7 +4,11 @@
 set -euo pipefail
 cd /opt/invoice
 echo "Take a Hostinger snapshot and press 'Backup now' in the app BEFORE updating."
-sudo -u invoice git pull --ff-only
+if [ -d .git ]; then
+  sudo -u invoice git pull --ff-only
+else
+  echo "ZIP install: first unzip the new package over /opt/invoice (unzip -o new.zip -d /opt/invoice; chown -R invoice:invoice /opt/invoice), then run this again."
+fi
 sudo -u invoice .venv/bin/pip install -r requirements.txt
 systemctl restart invoice
 sleep 4

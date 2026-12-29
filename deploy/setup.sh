@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# One-time server setup (Ubuntu 22.04/24.04). Run as root:  bash deploy/setup.sh https://github.com/OWNER/REPO.git
+# One-time server setup (Ubuntu 22.04/24.04). Run as root, either:
+#   from a ZIP package:  unzip it to /opt/invoice, then   bash /opt/invoice/deploy/setup.sh
+#   from GitHub:         bash deploy/setup.sh https://github.com/OWNER/REPO.git
 set -euo pipefail
-REPO="${1:?usage: setup.sh <git-repo-url>}"
+REPO="${1:-}"
 APP=/opt/invoice
 
 apt-get update
-apt-get install -y python3 python3-venv python3-pip git ufw tesseract-ocr debian-keyring debian-archive-keyring apt-transport-https curl gpg
+apt-get install -y python3 python3-venv python3-pip git unzip ufw tesseract-ocr debian-keyring debian-archive-keyring apt-transport-https curl gpg
 # Caddy (HTTPS reverse proxy)
 if ! command -v caddy >/dev/null; then
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
@@ -14,7 +16,10 @@ if ! command -v caddy >/dev/null; then
 fi
 
 id invoice >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin invoice
-[ -d "$APP/.git" ] || git clone "$REPO" "$APP"
+if [ ! -d "$APP/backend" ]; then            # code is not there yet: clone it (a ZIP package is unzipped here beforehand)
+  [ -n "$REPO" ] || { echo "No code in $APP. Unzip the package into $APP, or pass the git URL."; exit 1; }
+  git clone "$REPO" "$APP"
+fi
 cd "$APP"
 python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
